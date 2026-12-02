@@ -1,5 +1,11 @@
 # Release history
 
+## v0.1.3 — V19.2 figure reproduction
+
+- Reproduce Figures 3–23 with Chinese and English labels and PNG/PDF batch export.
+- Restore manuscript panel quantities using the calculated results, including the single-window examples.
+- Add a one-command calculation and export workflow and document the original-time and public-calendar options for Figure 3.
+
 ## v0.1.2 — Calculation and figure provenance audit
 
 - Remove Figure 1; retain original numbering for Figures 3–23.

@@ -1,4 +1,4 @@
-"""V19.0 reproducible response-side analysis. Identification never receives a target frequency.
+"""Reproducible response-side analysis for V19.2 using its V19.0 numerical baseline.
 
 Only monitoring records and the uncorrected FE model enter identification.
 Published tables are verification references, never a computation fallback.
@@ -20,7 +20,7 @@ import pandas as pd
 from scipy.io import loadmat
 from scipy.signal import find_peaks, get_window
 
-from . import __version__
+from . import ANALYSIS_BASELINE, MANUSCRIPT, __version__
 from .damping import estimate_efdd_window, estimate_rdt_window
 
 ASSETS = Path(__file__).parent / 'model_inputs'
@@ -244,7 +244,8 @@ def _run(data_root, out, original_root, progress):
     data_root = resolve_monitoring(data_root)
     cfg=load_cfg(); N=cfg['window_samples']; fs=cfg['sampling_hz']
     dc=json.loads((CONFIG/'damping.json').read_text(encoding='utf-8'))
-    provenance = dict(manuscript='V19.0', period='2022Q4', software_version=__version__,
+    provenance = dict(manuscript=MANUSCRIPT, analysis_baseline=ANALYSIS_BASELINE,
+                      period='2022Q4', software_version=__version__,
                       run_schema=2,
                       started_utc=datetime.now(timezone.utc).isoformat(),
                       status='running', config=cfg, damping_config=dc,

@@ -2,7 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 import json
-from . import __version__
+import os
 from queue import Empty, Queue
 from threading import Thread
 import tkinter as tk
@@ -11,8 +11,9 @@ from tkinter import filedialog, messagebox, ttk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.figure import Figure
 
+from . import MANUSCRIPT, __version__
 from .analysis import resolve_monitoring, run
-from .figures import TITLES, build, export, read_run
+from .figures import TITLES, TITLES_CN, available_figures, build, export, export_figures, read_run
 
 
 class Window:
@@ -37,17 +38,25 @@ class Window:
             ttk.Label(row,text=key+':',width=22).pack(side='left',anchor='n');ttk.Label(row,textvariable=var,wraplength=790).pack(side='left',fill='x',expand=True,anchor='w')
         pane=ttk.Panedwindow(frame,orient='horizontal');pane.pack(fill='both',expand=True,pady=10)
         left=ttk.Frame(pane,padding=(0,0,8,0));pane.add(left,weight=0)
-        ttk.Label(left,text='V19.0 figures',padding=(4,4)).pack(anchor='w')
+        ttk.Label(left,text=f'{MANUSCRIPT} figures',padding=(4,4)).pack(anchor='w')
+        language_row=ttk.Frame(left);language_row.pack(fill='x',pady=(0,6))
+        ttk.Label(language_row,text='Preview language').pack(side='left')
+        self.language=ttk.Combobox(language_row,values=('English','简体中文'),width=10,state='readonly')
+        self.language.pack(side='right');self.language.current(0)
+        self.language.bind('<<ComboboxSelected>>',self.update_titles)
         items=ttk.Frame(left);items.pack(fill='both',expand=True)
         self.items=tk.Listbox(items,width=44,exportselection=False,activestyle='none')
         scroll=ttk.Scrollbar(items,orient='vertical',command=self.items.yview)
         self.items.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');self.items.pack(side='left',fill='both',expand=True)
         self.numbers=list(TITLES)
-        for n in self.numbers:self.items.insert('end',f'{n:02d}  {TITLES[n]}')
-        self.items.selection_set(0);self.items.bind('<Double-1>',lambda _:self.draw_selected())
+        self.update_titles(); self.items.bind('<Double-1>',lambda _:self.draw_selected())
         self.draw=ttk.Button(left,text='Generate selected figure',command=self.draw_selected);self.draw.pack(fill='x',pady=(8,0))
+        self.draw_all=ttk.Button(left,text='Export all figures in both languages',command=self.draw_batch);self.draw_all.pack(fill='x',pady=(5,0))
+        self.open_output=ttk.Button(left,text='Open this run’s output',command=self.open_run_output)
+        if hasattr(os,'startfile'):
+            self.open_output.pack(fill='x',pady=(5,0))
         self.viewer=ttk.Frame(pane);pane.add(self.viewer,weight=1)
-        self.message=tk.StringVar(value='2022Q4 analysis · English figures')
+        self.message=tk.StringVar(value='2022Q4 analysis · Chinese and English figures')
         ttk.Label(frame,textvariable=self.message,wraplength=1000).pack(fill='x',pady=(0,4))
         self.progress=ttk.Progressbar(frame,maximum=100);self.progress.pack(fill='x')
         self.canvas=self.navigation=None
@@ -58,7 +67,19 @@ class Window:
         busy=self.job is not None
         for button in (self.select,self.choose_time,self.resume):button.configure(state='disabled' if busy else 'normal')
         self.calculate.configure(state='normal' if not busy and self.data else 'disabled')
-        self.draw.configure(state='normal' if not busy and self.output else 'disabled')
+        for button in (self.draw,self.draw_all,self.open_output):
+            button.configure(state='normal' if not busy and self.output else 'disabled')
+        self.language.configure(state='disabled' if busy else 'readonly')
+
+    def update_titles(self,event=None):
+        selected=self.items.curselection()
+        index=selected[0] if selected else 0
+        titles=TITLES_CN if self.language.current()==1 else TITLES
+        self.items.delete(0,'end')
+        for number in self.numbers:
+            self.items.insert('end',f'{number:02d}  {titles[number]}')
+        self.items.selection_set(index)
+        self.items.see(index)
 
     def choose_data(self):
         path=filedialog.askdirectory(parent=self.root,title='Select monitoring data')
@@ -82,7 +103,7 @@ class Window:
         self.message.set(f'Calculation ready. Figure 3: {summary["coverage_source"] or "unavailable"}.')
 
     def open_run(self):
-        path=filedialog.askdirectory(parent=self.root,title='Select completed V19.0 run')
+        path=filedialog.askdirectory(parent=self.root,title='Select completed monitoring run')
         if not path:return
         path=Path(path)
         try:
@@ -94,20 +115,44 @@ class Window:
     def calculate_run(self):
         parent=filedialog.askdirectory(parent=self.root,title='Select parent folder for the new results')
         if not parent:return
-        dest=Path(parent)/datetime.now().strftime('Response-V19-%Y%m%d-%H%M%S-%f')
+        dest=Path(parent)/datetime.now().strftime(f'Response-{MANUSCRIPT}-%Y%m%d-%H%M%S-%f')
         data,original=self.data,self.original
         self.run_job(lambda progress:run(data,dest,original_root=original,progress=progress),self.set_run)
 
     def draw_selected(self):
         if self.output is None or self.job is not None or not self.items.curselection():return
         n=self.numbers[self.items.curselection()[0]];output,data=self.output,self.data
+        language='cn' if self.language.current()==1 else 'en'
         def draw(progress):
-            progress(20,f'Calculating Figure {n:02d}');fig=build(n,output,data)
+            progress(20,f'Calculating Figure {n:02d}');fig=build(n,output,data,language=language)
             progress(75,'Saving PNG and PDF');png,_=export(fig,n,output)
             return fig,png
         def display(result):
             self.show_figure(result[0]);self.message.set(f'Saved {result[1]}')
         self.run_job(draw,display)
+
+    def draw_batch(self):
+        if self.output is None or self.job is not None:
+            return
+        output,data=self.output,self.data
+        def draw(progress):
+            numbers=available_figures(output)
+            for _ in export_figures(numbers,output,data,('en','cn'),progress=progress):
+                pass
+            return numbers
+        def display(numbers):
+            status=f'Exported {len(numbers)} figures in Chinese and English to {output / "figures"}.'
+            if 3 not in numbers:
+                status+=' Figure 3 requires a time index.'
+            self.message.set(status)
+        self.run_job(draw,display)
+
+    def open_run_output(self):
+        if self.output is not None:
+            try:
+                os.startfile(self.output)
+            except OSError as exc:
+                self.fail(str(exc))
 
     def show_figure(self,fig):
         for widget in (self.navigation,self.canvas.get_tk_widget() if self.canvas else None):
